@@ -30,6 +30,7 @@ import androidx.compose.ui.unit.dp
 import fr.tachoperso.core.rules.Amplitude
 import fr.tachoperso.core.rules.AmplitudeDay
 import fr.tachoperso.core.rules.AmplitudeMonth
+import fr.tachoperso.core.rules.AmplitudeWeek
 import fr.tachoperso.core.rules.DriverHistory
 import fr.tachoperso.core.rules.hm
 import java.time.LocalDate
@@ -56,13 +57,16 @@ val ClockIcon: androidx.compose.ui.graphics.vector.ImageVector by lazy {
 private fun YearMonth.title() = monthFmt.format(this).replaceFirstChar { it.titlecase(Locale.FRANCE) }
 
 /**
- * Onglet Amplitude : par journée de travail (prise → fin de poste), amplitude moins la coupure de
- * 45 min (si conduite > 4 h 30 ou amplitude > 6 h), récapitulatif mensuel.
+ * Onglet TDS : par journée de travail (prise → fin de poste), amplitude moins la coupure de
+ * 45 min (si conduite > 4 h 30 ou TDS > 6 h), par semaine (dimanche 22 h → dimanche 21 h 59)
+ * et récapitulatif mensuel.
  */
 @Composable
 fun AmplitudeTab(history: DriverHistory, paidHours: Double?, onOpenDay: (LocalDate) -> Unit) {
     val months = remember(history) { Amplitude.months(history.analysis) }
     var index by remember(history) { mutableStateOf(0) }
+    // Semaines dépliées (clé = dimanche 22 h d'ouverture).
+    var open by remember(history) { mutableStateOf(setOf<java.time.LocalDateTime>()) }
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         if (months.isEmpty()) {
             item { Text("Aucune journée de travail sur la carte.", style = MaterialTheme.typography.bodyMedium) }
@@ -85,12 +89,29 @@ fun AmplitudeTab(history: DriverHistory, paidHours: Double?, onOpenDay: (LocalDa
         val complete = m.month < YearMonth.now(ZONE) && m != months.last()
         item { MonthSummary(m, paidHours.takeIf { complete }) }
         item {
-            Panel(title = "Journées de travail") {
-                AmplitudeHeader()
+            Panel(title = "Semaines (dim. 22 h → dim. 21 h 59)") {
                 Column {
-                    m.days.forEach { d ->
+                    Row(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+                        val st = MaterialTheme.typography.labelSmall
+                        val c = MaterialTheme.colorScheme.onSurfaceVariant
+                        Text("Semaine", style = st, color = c, modifier = Modifier.weight(1f))
+                        Text("Jours", style = st, color = c, modifier = Modifier.width(40.dp))
+                        Text("Ampl.", style = st, color = c, modifier = Modifier.width(56.dp))
+                        Text("Retenu", style = st, color = c, modifier = Modifier.width(56.dp))
+                    }
+                    m.weeks(ZONE).forEach { w ->
                         Divider()
-                        AmplitudeRow(d) { onOpenDay(d.date) }
+                        val expanded = w.start in open
+                        WeekRow(w, expanded) { open = if (expanded) open - w.start else open + w.start }
+                        if (expanded) {
+                            Column(Modifier.padding(start = 12.dp, bottom = 8.dp)) {
+                                AmplitudeHeader()
+                                w.days.forEach { d ->
+                                    Divider()
+                                    AmplitudeRow(d) { onOpenDay(d.date) }
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -123,8 +144,10 @@ fun AmplitudeTab(history: DriverHistory, paidHours: Double?, onOpenDay: (LocalDa
         item {
             Text(
                 "Amplitude = de la prise à la fin de poste, entre deux repos journaliers ; une journée qui passe minuit " +
-                    "compte pour le jour (et le mois) de prise de poste. 45 min de coupure sont retirées si la conduite " +
-                    "dépasse 4 h 30 ou l'amplitude 6 h. Le premier et le dernier mois lus peuvent être incomplets.",
+                    "compte pour le jour, la semaine et le mois de prise de poste. 45 min de coupure sont retirées si la " +
+                    "conduite dépasse 4 h 30 ou le TDS (conduite + travail + attente) 6 h. Semaine du dimanche 22 h au " +
+                    "dimanche 21 h 59 ; une semaine à cheval sur deux mois n'affiche que les journées du mois. " +
+                    "Le premier et le dernier mois lus peuvent être incomplets.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -159,8 +182,9 @@ private fun AmplitudeHeader() {
         val st = MaterialTheme.typography.labelSmall
         val c = MaterialTheme.colorScheme.onSurfaceVariant
         Text("Prise de poste", style = st, color = c, modifier = Modifier.weight(1f))
-        Text("Cond.", style = st, color = c, modifier = Modifier.width(48.dp))
-        Text("Ampl.", style = st, color = c, modifier = Modifier.width(48.dp))
+        Text("Cond.", style = st, color = c, modifier = Modifier.width(44.dp))
+        Text("TDS", style = st, color = c, modifier = Modifier.width(44.dp))
+        Text("Ampl.", style = st, color = c, modifier = Modifier.width(44.dp))
         Text("Retenu", style = st, color = c, modifier = Modifier.width(56.dp))
     }
 }
@@ -179,8 +203,36 @@ private fun AmplitudeRow(d: AmplitudeDay, onClick: () -> Unit) {
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
-        Text(hm(d.driving), style = num, modifier = Modifier.width(48.dp))
-        Text(hm(d.amplitude), style = num, modifier = Modifier.width(48.dp))
+        Text(hm(d.driving), style = num, modifier = Modifier.width(44.dp))
+        Text(hm(d.service), style = num, modifier = Modifier.width(44.dp))
+        Text(hm(d.amplitude), style = num, modifier = Modifier.width(44.dp))
         Text(hm(d.net), style = num, fontWeight = FontWeight.SemiBold, modifier = Modifier.width(56.dp))
     }
 }
+
+@Composable
+private fun WeekRow(w: AmplitudeWeek, expanded: Boolean, onClick: () -> Unit) {
+    Row(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+        val num = MaterialTheme.typography.bodyMedium.merge(TabularNumbers)
+        Column(Modifier.weight(1f)) {
+            Text(
+                (if (expanded) "▾ " else "▸ ") + "Du " + shortDay(w.start.toLocalDate()) + " au " + shortDay(w.end.toLocalDate()),
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = if (expanded) FontWeight.SemiBold else null,
+            )
+            Text(
+                listOfNotNull(
+                    if (w.deductions > 0) "coupures −" + hm(w.deductions) else "sans coupure",
+                    "partielle".takeIf { w.partial },
+                ).joinToString(" · "),
+                style = MaterialTheme.typography.bodySmall.merge(TabularNumbers),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        Text("${w.count}", style = num, modifier = Modifier.width(40.dp))
+        Text(hm(w.gross), style = num, modifier = Modifier.width(56.dp))
+        Text(hm(w.net), style = num, fontWeight = FontWeight.SemiBold, modifier = Modifier.width(56.dp))
+    }
+}
+
+private fun shortDay(d: LocalDate) = DateTimeFormatter.ofPattern("dd/MM", Locale.FRANCE).format(d)

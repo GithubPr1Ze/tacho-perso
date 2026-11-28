@@ -94,20 +94,20 @@ object ReportPdf {
             ),
         )
         if (am.days.isNotEmpty()) {
-            val ak = floatArrayOf(90f, 130f, 75f, 75f, 70f, 75f)
-            p.row(listOf("Prise de poste", "Horaires", "Conduite", "Amplitude", "Coupure", "Retenu"), ak, header = true, size = 8f)
+            val ak = floatArrayOf(85f, 115f, 62f, 62f, 62f, 62f, 67f)
+            p.row(listOf("Prise de poste", "Horaires", "Conduite", "TDS", "Amplitude", "Coupure", "Retenu"), ak, header = true, size = 8f)
             am.days.forEach { d ->
                 p.row(
                     listOf(
                         dayFmt.format(d.date),
                         "${timeFmt.format(d.shift.start.atZone(paris))} – ${timeFmt.format(d.shift.end.atZone(paris))}" + if (d.inProgress) " (en cours)" else "",
-                        hm(d.driving), hm(d.amplitude), if (d.deduction > 0) "−${hm(d.deduction)}" else "", hm(d.net),
+                        hm(d.driving), hm(d.service), hm(d.amplitude), if (d.deduction > 0) "−${hm(d.deduction)}" else "", hm(d.net),
                     ),
                     ak, size = 8f,
                 )
             }
         }
-        p.note("Amplitude = prise → fin de poste (journée rattachée au jour de prise de poste). 45 min de coupure retirées si la conduite dépasse 4 h 30 ou l'amplitude 6 h.")
+        p.note("Amplitude = prise → fin de poste (journée rattachée au jour de prise de poste). 45 min de coupure retirées si la conduite dépasse 4 h 30 ou le TDS (conduite + travail + attente) 6 h.")
 
         p.heading("Frais de route")
         val fk = floatArrayOf(330f, 60f, 125f)
